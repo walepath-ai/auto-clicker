@@ -40,6 +40,7 @@ class AutoClicker:
         self.running = False
         self.key_was_down = False
         self.choosing_key = False
+        self.old_time = True  # the next edit starts a new time, so the other boxes go to 0
         self.hotkey = VK_F6
         self.count = 0
 
@@ -57,7 +58,10 @@ class AutoClicker:
         ttk.Label(frame, text="Time between clicks").grid(row=0, column=0, columnspan=4, sticky="w")
         for column, (unit, value) in enumerate(self.delay.items()):
             ttk.Label(frame, text=unit).grid(row=1, column=column, padx=4, pady=(8, 2))
-            ttk.Entry(frame, textvariable=value, width=8, justify="center").grid(row=2, column=column, padx=4)
+            entry = ttk.Entry(frame, textvariable=value, width=8, justify="center")
+            entry.grid(row=2, column=column, padx=4)
+            entry.bind("<FocusOut>", lambda event, value=value: self.fill_blank(value))
+            value.trace_add("write", lambda *args, value=value: self.time_edited(value))
         ttk.Label(frame, text="Mouse button").grid(row=3, column=0, columnspan=2, sticky="w", pady=(14, 4))
         ttk.Combobox(frame, textvariable=self.button, values=list(MOUSE_EVENTS), width=6,
                      state="readonly").grid(row=3, column=2, columnspan=2, sticky="e", pady=(14, 4))
@@ -69,6 +73,19 @@ class AutoClicker:
         root.bind("<KeyPress>", self.key_chosen)
 
         self.watch_key()
+
+    def time_edited(self, edited):
+        if self.old_time:
+            self.old_time = False
+            for value in self.delay.values():
+                if value is not edited:
+                    value.set("0")
+
+    def fill_blank(self, value):
+        if not value.get().strip():
+            old_time, self.old_time = self.old_time, False  # filling in a 0 is not a new time
+            value.set("0")
+            self.old_time = old_time
 
     def choose_key(self):
         if self.running:  # the clicker may have clicked this button itself
@@ -110,6 +127,7 @@ class AutoClicker:
             return
         # Settings are read once here, so changes apply the next time it starts.
         self.running = True
+        self.old_time = True
         self.count = 0
         self.due = time.monotonic()
         self.click_loop(delay_ms, self.button.get())

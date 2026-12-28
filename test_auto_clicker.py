@@ -112,6 +112,29 @@ class AutoClickerTest(unittest.TestCase):
         self.press_f6()
         self.assertTrue(self.app.running)
 
+    def times(self):
+        return [value.get() for value in self.app.delay.values()]
+
+    def test_new_time_clears_the_old_one(self):
+        delay = self.app.delay
+        self.assertEqual(self.times(), ["0", "0", "1", "0"])
+        delay["Milliseconds"].set("500")
+        self.assertEqual(self.times(), ["0", "0", "0", "500"])
+        delay["Minutes"].set("1")  # same time, still being typed
+        self.assertEqual(self.times(), ["0", "1", "0", "500"])
+        self.press_f6()
+        self.press_f6()
+        self.assertEqual(self.times(), ["0", "1", "0", "500"], "stopping keeps the time")
+        delay["Hours"].set("2")
+        self.assertEqual(self.times(), ["2", "0", "0", "0"])
+
+    def test_blank_box_becomes_zero(self):
+        self.set_delay(minutes="3", seconds="")
+        self.app.old_time = True
+        self.app.fill_blank(self.app.delay["Seconds"])
+        self.assertEqual(self.times(), ["0", "3", "0", "0"])
+        self.assertTrue(self.app.old_time)
+
     def test_units_add_up(self):
         def total(*texts):
             return module.parse_delay(dict(zip(module.UNITS, texts)))
