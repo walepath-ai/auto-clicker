@@ -8,14 +8,29 @@ VK_F6 = 0x75
 VK_ESCAPE = 0x1B
 # Keys used to type a time: 0-9, number pad 0-9 and dot, dot, Backspace, Delete, Tab.
 TYPING_KEYS = {*range(0x30, 0x3A), *range(0x60, 0x6A), 0x6E, 0xBE, 0x08, 0x2E, 0x09}
-MOUSE_EVENTS = {"Left": (0x0002, 0x0004), "Right": (0x0008, 0x0010)}  # button down, button up
+# Button down, button up, extra data. Windows has no clicks for a sixth button or beyond.
+MOUSE_EVENTS = {
+    "Left": (0x0002, 0x0004, 0),
+    "Right": (0x0008, 0x0010, 0),
+    "Middle (wheel)": (0x0020, 0x0040, 0),
+    "Back (side)": (0x0080, 0x0100, 1),
+    "Forward (side)": (0x0080, 0x0100, 2),
+}
+SM_CMOUSEBUTTONS = 43
 UNITS = {"Hours": 3_600_000, "Minutes": 60_000, "Seconds": 1000, "Milliseconds": 1}
-MIN_MS, MAX_MS = 20, 24 * 3_600_000
+MIN_MS, MAX_MS = 15, 24 * 3_600_000
 
 
 def send_click(button):
-    for event in MOUSE_EVENTS[button]:
-        ctypes.windll.user32.mouse_event(event, 0, 0, 0, 0)
+    down, up, data = MOUSE_EVENTS[button]
+    ctypes.windll.user32.mouse_event(down, 0, 0, data, 0)
+    ctypes.windll.user32.mouse_event(up, 0, 0, data, 0)
+
+
+def mouse_buttons():
+    """Names of the buttons on the mouse that is plugged in now, always at least left and right."""
+    count = ctypes.windll.user32.GetSystemMetrics(SM_CMOUSEBUTTONS)
+    return list(MOUSE_EVENTS)[:max(2, count)]
 
 
 def key_is_down(key):
@@ -35,8 +50,8 @@ def parse_delay(texts):
 
 
 class AutoClicker:
-    def __init__(self, root, click=send_click, key_down=key_is_down):
-        self.root, self.click, self.key_down = root, click, key_down
+    def __init__(self, root, click=send_click, key_down=key_is_down, buttons=mouse_buttons):
+        self.root, self.click, self.key_down, self.buttons = root, click, key_down, buttons
         self.running = False
         self.key_was_down = False
         self.choosing_key = False
@@ -63,8 +78,9 @@ class AutoClicker:
             entry.bind("<FocusOut>", lambda event, value=value: self.fill_blank(value))
             value.trace_add("write", lambda *args, value=value: self.time_edited(value))
         ttk.Label(frame, text="Mouse button").grid(row=3, column=0, columnspan=2, sticky="w", pady=(14, 4))
-        ttk.Combobox(frame, textvariable=self.button, values=list(MOUSE_EVENTS), width=6,
-                     state="readonly").grid(row=3, column=2, columnspan=2, sticky="e", pady=(14, 4))
+        self.button_list = ttk.Combobox(frame, textvariable=self.button, values=buttons(), width=15,
+                                        state="readonly", postcommand=self.refresh_buttons)
+        self.button_list.grid(row=3, column=2, columnspan=2, sticky="e", pady=(14, 4))
         ttk.Label(frame, textvariable=self.hint, font=("Segoe UI", 12, "bold")).grid(
             row=4, column=0, columnspan=4, pady=(12, 4))
         ttk.Label(frame, textvariable=self.status).grid(row=5, column=0, columnspan=4)
@@ -73,6 +89,12 @@ class AutoClicker:
         root.bind("<KeyPress>", self.key_chosen)
 
         self.watch_key()
+
+    def refresh_buttons(self):
+        """Runs when the list is opened, so it matches a mouse plugged in later."""
+        self.button_list["values"] = self.buttons()
+        if self.button.get() not in self.button_list["values"]:
+            self.button.set("Left")
 
     def time_edited(self, edited):
         if self.old_time:
